@@ -1,6 +1,6 @@
 # Stepper
 
-A Fabric mod for Minecraft 26.3 that adds a **small stair** for every full solid block in the game, from vanilla and from every other mod you have installed.
+A Fabric mod for Minecraft 26.4 that adds a **small stair** for every full solid block in the game, from vanilla and from every other mod you have installed.
 
 A small stair is two steps, each 1/3 of a block tall, so the whole piece is 2/3 of a block tall. It places, rotates, forms corners and flips upside down exactly like vanilla stairs, and it can be waterlogged.
 

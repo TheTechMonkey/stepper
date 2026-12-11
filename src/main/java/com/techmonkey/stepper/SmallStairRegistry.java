@@ -138,12 +138,13 @@ public final class SmallStairRegistry {
         BlockBehaviour.Properties properties = BlockBehaviour.Properties.of()
                 .mapColor(baseBlock.defaultMapColor())
                 .strength(baseBlock.defaultDestroyTime(), baseBlock.getExplosionResistance())
-                .sound(baseState.getSoundType())
                 .lightLevel(state -> lightEmission)
                 .friction(baseBlock.getFriction())
                 .speedFactor(baseBlock.getSpeedFactor())
                 .jumpFactor(baseBlock.getJumpFactor())
                 .instrument(baseState.instrument());
+        // 26.4: block sounds are registry keys; copy the base block's key, or none if it has none.
+        baseState.getSounds().ifPresentOrElse(properties::sound, properties::noSound);
         if (baseState.ignitedByLava()) {
             properties.ignitedByLava();
         }
