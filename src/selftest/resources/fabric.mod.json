@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "stepper_selftest",
+  "version": "1.0.0",
+  "name": "Stepper self-test (dev only)",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.techmonkey.stepper.selftest.StepperSelfTest"],
+    "client": ["com.techmonkey.stepper.selftest.StepperSelfTestClient"]
+  },
+  "depends": {
+    "stepper": "*"
+  }
+}

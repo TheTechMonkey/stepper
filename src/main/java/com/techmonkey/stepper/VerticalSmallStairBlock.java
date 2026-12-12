@@ -85,7 +85,7 @@ public class VerticalSmallStairBlock extends Block implements StepperBlock, Simp
 
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return SmallStairShapes.verticalShape(state.getValue(FACING));
+        return StepperShapes.shape(StepperShapes.verticalSmallStair(state.getValue(FACING)));
     }
 
     @Override

@@ -17,6 +17,9 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.HalfTransparentBlock;
+import net.minecraft.world.level.block.HoneyBlock;
+import net.minecraft.world.level.block.SlimeBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
@@ -72,9 +75,10 @@ public final class SmallStairRegistry {
     }
 
     /**
-     * Plain, solid, full-cube blocks only. Skips our own blocks, air, blocks with block
-     * entities (chests, machines), anything see-through or oddly shaped (glass, leaves,
-     * panes, plants) and unbreakable blocks. Blocks without an item never get here.
+     * Plain full-cube building blocks, solid or glass-like. Skips our own blocks, air, blocks with
+     * block entities (chests, machines), leaves and other see-through blocks that aren't glass,
+     * slime and honey, oddly shaped blocks (panes, plants) and unbreakable blocks. Blocks without
+     * an item never get here.
      *
      * <p>Must not call {@code asItem()}: see {@link #init()}.
      */
@@ -87,7 +91,13 @@ public final class SmallStairRegistry {
         }
 
         BlockState state = baseBlock.defaultBlockState();
-        if (state.isAir() || !state.canOcclude() || state.getRenderShape() != RenderShape.MODEL) {
+        if (state.isAir() || state.getRenderShape() != RenderShape.MODEL) {
+            return false;
+        }
+        // Glass (and stained, tinted and modded glass) is the only see-through kind allowed.
+        boolean glassLike = baseBlock instanceof HalfTransparentBlock
+                && !(baseBlock instanceof SlimeBlock) && !(baseBlock instanceof HoneyBlock);
+        if (!state.canOcclude() && !glassLike) {
             return false;
         }
         if (baseBlock.defaultDestroyTime() < 0) {
@@ -131,7 +141,7 @@ public final class SmallStairRegistry {
      * requirements are deliberately not copied here; SmallStairBlock checks them against the
      * base block instead.
      */
-    private static BlockBehaviour.Properties copyProperties(Block baseBlock) {
+    static BlockBehaviour.Properties copyProperties(Block baseBlock) {
         BlockState baseState = baseBlock.defaultBlockState();
         int lightEmission = baseState.getLightEmission();
 
@@ -147,6 +157,13 @@ public final class SmallStairRegistry {
         baseState.getSounds().ifPresentOrElse(properties::sound, properties::noSound);
         if (baseState.ignitedByLava()) {
             properties.ignitedByLava();
+        }
+        if (!baseState.canOcclude()) {
+            // Glass-like: let light and the blocks behind show through, like the base block.
+            properties.noOcclusion()
+                    .isViewBlocking((state, level, pos, box) -> false)
+                    .isSuffocating((state, level, pos) -> false)
+                    .isRedstoneConductor((state, level, pos) -> false);
         }
         return properties;
     }

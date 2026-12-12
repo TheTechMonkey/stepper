@@ -21,26 +21,28 @@ import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableMesh;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadView;
 
-import com.techmonkey.stepper.SmallStairShapes;
+import com.techmonkey.stepper.FaceRects;
+import com.techmonkey.stepper.StepperShapes;
 
 /**
- * Renders a small stair by taking the base block's own model (whatever mod it comes from)
- * and cutting each of its outer faces down to the faces of the small stair shape.
+ * Renders a Stepper shape (stairs, slab, vertical slab, small stairs) by taking the base block's
+ * own model (whatever mod it comes from) and cutting each of its outer faces down to the visible
+ * faces of the shape.
  *
- * <p>Each face of the small stair is filled with the matching part of the base block's face
- * texture: the riser of a step facing north uses the base block's north texture, and so on.
+ * <p>Each face of the shape is filled with the matching part of the base block's face texture:
+ * the riser of a step facing north uses the base block's north texture, and so on.
  * Because the base model is read every time the chunk is built, resource packs, random
  * texture variants, overlays (like grass sides) and tinting all carry over automatically.
  */
-public final class SmallStairModel implements BlockStateModel {
+public final class CutBlockModel implements BlockStateModel {
     private static final float EPSILON = 1.0E-4F;
-    private static final int GRID = SmallStairShapes.GRID;
+    private static final int GRID = StepperShapes.GRID;
     private static final ThreadLocal<MutableMesh> CAPTURE = ThreadLocal.withInitial(() -> Renderer.get().mutableMesh());
 
     private final BlockState baseState;
     private final boolean[][][] voxels;
 
-    public SmallStairModel(BlockState baseState, boolean[][][] voxels) {
+    public CutBlockModel(BlockState baseState, boolean[][][] voxels) {
         this.baseState = baseState;
         this.voxels = voxels;
     }
@@ -59,7 +61,7 @@ public final class SmallStairModel implements BlockStateModel {
         capture.clear();
     }
 
-    /** Copies one base-model face onto every exposed face of the small stair that points the same way. */
+    /** Copies one base-model face onto every visible face of the shape that points the same way. */
     private void emitClipped(QuadView quad, QuadEmitter emitter, Predicate<@Nullable Direction> cullTest) {
         Direction face = quad.lightFace();
         int axis = face.getAxis().ordinal();
@@ -74,8 +76,8 @@ public final class SmallStairModel implements BlockStateModel {
         }
 
         // The two axes running across the face.
-        int axisA = axis == 0 ? 2 : 0;
-        int axisB = axis == 1 ? 2 : 1;
+        int axisA = FaceRects.axisA(axis);
+        int axisB = FaceRects.axisB(axis);
 
         float minA = Float.MAX_VALUE;
         float maxA = -Float.MAX_VALUE;
@@ -110,61 +112,43 @@ public final class SmallStairModel implements BlockStateModel {
             return; // Not a rectangle.
         }
 
-        int[] index = new int[3];
-        int[] neighbor = new int[3];
         float[] position = new float[3];
-        for (index[0] = 0; index[0] < GRID; index[0]++) {
-            for (index[1] = 0; index[1] < GRID; index[1]++) {
-                for (index[2] = 0; index[2] < GRID; index[2]++) {
-                    if (!voxels[index[0]][index[1]][index[2]]) {
-                        continue;
-                    }
-                    neighbor[0] = index[0];
-                    neighbor[1] = index[1];
-                    neighbor[2] = index[2];
-                    neighbor[axis] += positive ? 1 : -1;
-                    boolean neighborInside = neighbor[axis] >= 0 && neighbor[axis] < GRID;
-                    if (neighborInside && voxels[neighbor[0]][neighbor[1]][neighbor[2]]) {
-                        continue; // Hidden against the next third of the stair.
-                    }
-
-                    // This third's face, clipped to the area the source face covers.
-                    float pieceMinA = Math.max(minA, index[axisA] / (float) GRID);
-                    float pieceMaxA = Math.min(maxA, (index[axisA] + 1) / (float) GRID);
-                    float pieceMinB = Math.max(minB, index[axisB] / (float) GRID);
-                    float pieceMaxB = Math.min(maxB, (index[axisB] + 1) / (float) GRID);
-                    if (pieceMaxA - pieceMinA < EPSILON || pieceMaxB - pieceMinB < EPSILON) {
-                        continue;
-                    }
-
-                    // Only faces on the outside of the block can be hidden by a neighboring block.
-                    Direction cullFace = neighborInside ? null : face;
-                    if (cullFace != null && cullTest.test(cullFace)) {
-                        continue;
-                    }
-
-                    float planeHere = (index[axis] + (positive ? 1 : 0)) / (float) GRID;
-                    emitter.copyFrom(quad);
-                    for (int vertex = 0; vertex < 4; vertex++) {
-                        boolean highA = quad.posByIndex(vertex, axisA) > midA;
-                        boolean highB = quad.posByIndex(vertex, axisB) > midB;
-                        float a = highA ? pieceMaxA : pieceMinA;
-                        float b = highB ? pieceMaxB : pieceMinB;
-                        position[axis] = planeHere;
-                        position[axisA] = a;
-                        position[axisB] = b;
-                        emitter.pos(vertex, position[0], position[1], position[2]);
-
-                        float fractionA = (a - minA) / (maxA - minA);
-                        float fractionB = (b - minB) / (maxB - minB);
-                        emitter.uv(vertex,
-                                bilinear(cornerU, fractionA, fractionB),
-                                bilinear(cornerV, fractionA, fractionB));
-                    }
-                    emitter.cullFace(cullFace);
-                    emitter.emit();
-                }
+        for (FaceRects.Rect rect : FaceRects.of(voxels, face)) {
+            // The shape's face, clipped to the area the source face covers.
+            float pieceMinA = Math.max(minA, rect.minA() / (float) GRID);
+            float pieceMaxA = Math.min(maxA, rect.maxA() / (float) GRID);
+            float pieceMinB = Math.max(minB, rect.minB() / (float) GRID);
+            float pieceMaxB = Math.min(maxB, rect.maxB() / (float) GRID);
+            if (pieceMaxA - pieceMinA < EPSILON || pieceMaxB - pieceMinB < EPSILON) {
+                continue;
             }
+
+            // Only faces on the outside of the block can be hidden by a neighboring block.
+            Direction cullFace = rect.onBlockBoundary() ? face : null;
+            if (cullFace != null && cullTest.test(cullFace)) {
+                continue;
+            }
+
+            float planeHere = rect.plane() / (float) GRID;
+            emitter.copyFrom(quad);
+            for (int vertex = 0; vertex < 4; vertex++) {
+                boolean highA = quad.posByIndex(vertex, axisA) > midA;
+                boolean highB = quad.posByIndex(vertex, axisB) > midB;
+                float a = highA ? pieceMaxA : pieceMinA;
+                float b = highB ? pieceMaxB : pieceMinB;
+                position[axis] = planeHere;
+                position[axisA] = a;
+                position[axisB] = b;
+                emitter.pos(vertex, position[0], position[1], position[2]);
+
+                float fractionA = (a - minA) / (maxA - minA);
+                float fractionB = (b - minB) / (maxB - minB);
+                emitter.uv(vertex,
+                        bilinear(cornerU, fractionA, fractionB),
+                        bilinear(cornerV, fractionA, fractionB));
+            }
+            emitter.cullFace(cullFace);
+            emitter.emit();
         }
     }
 

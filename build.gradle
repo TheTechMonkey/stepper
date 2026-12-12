@@ -14,6 +14,14 @@ repositories {
     mavenCentral()
 }
 
+sourceSets {
+    // Dev-only checks (src/selftest), never in the released jar.
+    selftest {
+        compileClasspath += main.compileClasspath + main.output
+        runtimeClasspath += main.runtimeClasspath + main.output
+    }
+}
+
 loom {
     // Client-only code (models, tints, item model hook) lives in src/client so a
     // dedicated server never loads it.
@@ -24,7 +32,34 @@ loom {
             sourceSet sourceSets.main
             sourceSet sourceSets.client
         }
+        "stepper_selftest" {
+            sourceSet sourceSets.selftest
+        }
     }
+
+    runs {
+        // Dev only: run the checks in src/selftest. Not part of the released jar.
+        selftestServer {
+            server()
+            name = "Self-test Server"
+            source sourceSets.selftest
+            runDir = "run/selftest"
+            vmArg "-Dstepper.selftest=server"
+        }
+        selftestClient {
+            client()
+            name = "Self-test Client"
+            source sourceSets.selftest
+            runDir = "run"
+            vmArg "-Dstepper.selftest=client"
+            programArgs "--quickPlaySingleplayer", "stepperselftest"
+        }
+    }
+}
+
+afterEvaluate {
+    sourceSets.selftest.compileClasspath += sourceSets.client.compileClasspath + sourceSets.client.output
+    sourceSets.selftest.runtimeClasspath += sourceSets.client.runtimeClasspath + sourceSets.client.output
 }
 
 dependencies {

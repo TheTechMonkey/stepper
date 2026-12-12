@@ -23,13 +23,28 @@ public class Stepper implements ModInitializer {
     @Override
     public void onInitialize() {
         SmallStairRegistry.init();
+        MixedSlabs.init();
 
         Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, Identifier.fromNamespaceAndPath(MOD_ID, "small_stairs"),
                 FabricCreativeModeTab.builder()
                         .title(Component.translatable("itemGroup.stepper.small_stairs"))
                         .icon(Stepper::tabIcon)
                         .displayItems((context, output) -> {
+                            // Per block: Stepper's stairs and slab (when it made them), vertical
+                            // slab, small stairs and vertical small stairs.
                             for (SmallStairRegistry.Entry entry : SmallStairRegistry.entries()) {
+                                ShapeRegistry.Entry shapes = ShapeRegistry.forBase(entry.baseBlock());
+                                if (shapes != null) {
+                                    if (shapes.stepperStairs() != null) {
+                                        output.accept(shapes.stairsItem());
+                                    }
+                                    if (shapes.stepperSlab() != null) {
+                                        output.accept(shapes.slabItem());
+                                    }
+                                    if (shapes.verticalSlabItem() != null) {
+                                        output.accept(shapes.verticalSlabItem());
+                                    }
+                                }
                                 output.accept(entry.item());
                                 output.accept(entry.verticalItem());
                             }
@@ -59,8 +74,8 @@ public class Stepper implements ModInitializer {
         if (broken > 0) {
             LOGGER.warn("{} blocks report no item even though they have one", broken);
         } else {
-            LOGGER.info("Stepper: {} small stairs and {} vertical small stairs, all block items intact",
-                    SmallStairRegistry.entries().size(), SmallStairRegistry.entries().size());
+            LOGGER.info("Stepper: {} small stairs and {} vertical small stairs, {} shape sets, all block items intact",
+                    SmallStairRegistry.entries().size(), SmallStairRegistry.entries().size(), ShapeRegistry.entries().size());
         }
     }
 

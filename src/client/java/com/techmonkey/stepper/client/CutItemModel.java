@@ -24,19 +24,20 @@ import net.minecraft.world.entity.ItemOwner;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 
-import com.techmonkey.stepper.SmallStairShapes;
+import com.techmonkey.stepper.FaceRects;
+import com.techmonkey.stepper.StepperShapes;
 import com.techmonkey.stepper.client.mixin.ItemStackRenderStateAccessor;
 import com.techmonkey.stepper.client.mixin.LayerRenderStateAccessor;
 
 /**
- * Item model for a small stair: lets the base block's own item model do all the work
+ * Item model for a Stepper shape: lets the base block's own item model do all the work
  * (display transforms, tints, enchantment glint), then swaps each layer's quads for the same
- * faces cut down to the small stair shape. So the icon uses the base block's textures and
- * looks like a small stair in inventories, the creative menu, your hand and item frames.
+ * faces cut down to the shape. So the icon uses the base block's textures and looks like the
+ * shape in inventories, the creative menu, your hand and item frames.
  */
-public final class SmallStairItemModel implements ItemModel {
+public final class CutItemModel implements ItemModel {
     private static final float EPSILON = 1.0E-4F;
-    private static final int GRID = SmallStairShapes.GRID;
+    private static final int GRID = StepperShapes.GRID;
 
     private record Clipped(ItemQuads quads, Vector3fc[] extents) {
     }
@@ -45,7 +46,7 @@ public final class SmallStairItemModel implements ItemModel {
     private final boolean[][][] voxels;
     private final Map<ItemQuads, Clipped> cache = Collections.synchronizedMap(new IdentityHashMap<>());
 
-    public SmallStairItemModel(ItemModel baseModel, boolean[][][] voxels) {
+    public CutItemModel(ItemModel baseModel, boolean[][][] voxels) {
         this.baseModel = baseModel;
         this.voxels = voxels;
     }
@@ -80,7 +81,7 @@ public final class SmallStairItemModel implements ItemModel {
         return new Clipped(ItemQuads.split(result), CuboidItemModelWrapper.computeExtents(result));
     }
 
-    /** Same cutting rules as {@link SmallStairModel}, applied to a vanilla baked quad. */
+    /** Same cutting rules as {@link CutBlockModel}, applied to a vanilla baked quad. */
     private void clipQuad(BakedQuad quad, List<BakedQuad> out) {
         Direction face = quad.direction();
         int axis = face.getAxis().ordinal();
@@ -93,8 +94,8 @@ public final class SmallStairItemModel implements ItemModel {
             }
         }
 
-        int axisA = axis == 0 ? 2 : 0;
-        int axisB = axis == 1 ? 2 : 1;
+        int axisA = FaceRects.axisA(axis);
+        int axisB = FaceRects.axisB(axis);
 
         float minA = Float.MAX_VALUE;
         float maxA = -Float.MAX_VALUE;
@@ -133,53 +134,35 @@ public final class SmallStairItemModel implements ItemModel {
             return;
         }
 
-        int[] index = new int[3];
-        int[] neighbor = new int[3];
-        for (index[0] = 0; index[0] < GRID; index[0]++) {
-            for (index[1] = 0; index[1] < GRID; index[1]++) {
-                for (index[2] = 0; index[2] < GRID; index[2]++) {
-                    if (!voxels[index[0]][index[1]][index[2]]) {
-                        continue;
-                    }
-                    neighbor[0] = index[0];
-                    neighbor[1] = index[1];
-                    neighbor[2] = index[2];
-                    neighbor[axis] += positive ? 1 : -1;
-                    boolean neighborInside = neighbor[axis] >= 0 && neighbor[axis] < GRID;
-                    if (neighborInside && voxels[neighbor[0]][neighbor[1]][neighbor[2]]) {
-                        continue;
-                    }
-
-                    float pieceMinA = Math.max(minA, index[axisA] / (float) GRID);
-                    float pieceMaxA = Math.min(maxA, (index[axisA] + 1) / (float) GRID);
-                    float pieceMinB = Math.max(minB, index[axisB] / (float) GRID);
-                    float pieceMaxB = Math.min(maxB, (index[axisB] + 1) / (float) GRID);
-                    if (pieceMaxA - pieceMinA < EPSILON || pieceMaxB - pieceMinB < EPSILON) {
-                        continue;
-                    }
-
-                    float planeHere = (index[axis] + (positive ? 1 : 0)) / (float) GRID;
-                    Vector3f[] positions = new Vector3f[4];
-                    long[] uvs = new long[4];
-                    for (int vertex = 0; vertex < 4; vertex++) {
-                        float a = vertexHighA[vertex] ? pieceMaxA : pieceMinA;
-                        float b = vertexHighB[vertex] ? pieceMaxB : pieceMinB;
-                        float[] position = new float[3];
-                        position[axis] = planeHere;
-                        position[axisA] = a;
-                        position[axisB] = b;
-                        positions[vertex] = new Vector3f(position[0], position[1], position[2]);
-
-                        float fractionA = (a - minA) / (maxA - minA);
-                        float fractionB = (b - minB) / (maxB - minB);
-                        uvs[vertex] = UVPair.pack(
-                                bilinear(cornerU, fractionA, fractionB),
-                                bilinear(cornerV, fractionA, fractionB));
-                    }
-                    out.add(new BakedQuad(positions[0], positions[1], positions[2], positions[3],
-                            uvs[0], uvs[1], uvs[2], uvs[3], face, quad.materialInfo()));
-                }
+        for (FaceRects.Rect rect : FaceRects.of(voxels, face)) {
+            float pieceMinA = Math.max(minA, rect.minA() / (float) GRID);
+            float pieceMaxA = Math.min(maxA, rect.maxA() / (float) GRID);
+            float pieceMinB = Math.max(minB, rect.minB() / (float) GRID);
+            float pieceMaxB = Math.min(maxB, rect.maxB() / (float) GRID);
+            if (pieceMaxA - pieceMinA < EPSILON || pieceMaxB - pieceMinB < EPSILON) {
+                continue;
             }
+
+            float planeHere = rect.plane() / (float) GRID;
+            Vector3f[] positions = new Vector3f[4];
+            long[] uvs = new long[4];
+            for (int vertex = 0; vertex < 4; vertex++) {
+                float a = vertexHighA[vertex] ? pieceMaxA : pieceMinA;
+                float b = vertexHighB[vertex] ? pieceMaxB : pieceMinB;
+                float[] position = new float[3];
+                position[axis] = planeHere;
+                position[axisA] = a;
+                position[axisB] = b;
+                positions[vertex] = new Vector3f(position[0], position[1], position[2]);
+
+                float fractionA = (a - minA) / (maxA - minA);
+                float fractionB = (b - minB) / (maxB - minB);
+                uvs[vertex] = UVPair.pack(
+                        bilinear(cornerU, fractionA, fractionB),
+                        bilinear(cornerV, fractionA, fractionB));
+            }
+            out.add(new BakedQuad(positions[0], positions[1], positions[2], positions[3],
+                    uvs[0], uvs[1], uvs[2], uvs[3], face, quad.materialInfo()));
         }
     }
 

@@ -34,6 +34,10 @@ import net.minecraft.world.level.storage.LevelResource;
  *   <li>Stonecutter: one base block makes 2 small stairs.</li>
  *   <li>Crafting: one small stair makes one vertical small stair, and back.</li>
  *   <li>Stonecutter: one base block makes 2 vertical small stairs.</li>
+ *   <li>Stairs Stepper added: the vanilla stair recipe (6 make 4), stonecutter 1 makes 1.</li>
+ *   <li>Slabs Stepper added: three in a row make 6, stonecutter 1 makes 2.</li>
+ *   <li>Vertical slabs: one slab (the block's own or Stepper's) makes one, and back;
+ *       stonecutter 1 base block makes 2.</li>
  * </ul>
  *
  * <p>The pack is only rewritten (and the server only reloads) when the list of small stairs
@@ -71,7 +75,7 @@ public final class RecipePackWriter {
         }
 
         Collection<String> selected = new ArrayList<>(packs.getSelectedIds());
-        Stepper.LOGGER.info("Loading Stepper recipes for {} small stairs and their vertical versions", SmallStairRegistry.entries().size());
+        Stepper.LOGGER.info("Loading Stepper recipes for {} building blocks", SmallStairRegistry.entries().size());
         server.reloadResources(selected).exceptionally(throwable -> {
             Stepper.LOGGER.error("Reloading data for the Stepper recipes failed", throwable);
             return null;
@@ -97,6 +101,32 @@ public final class RecipePackWriter {
             files.put(recipeFolder + entry.baseId().getPath() + "_vertical_stonecutting.json",
                     GSON.toJson(stonecuttingRecipe(baseItemId, entry.verticalId())));
         }
+
+        for (ShapeRegistry.Entry shapes : ShapeRegistry.entries()) {
+            Identifier baseItemId = BuiltInRegistries.ITEM.getKey(shapes.baseItem());
+            String recipeFolder = "data/" + Stepper.MOD_ID + "/recipe/" + shapes.baseId().getNamespace() + "/" + shapes.baseId().getPath();
+            if (shapes.stepperStairsId() != null) {
+                files.put(recipeFolder + "_stairs.json",
+                        GSON.toJson(shapedRecipe(baseItemId, shapes.stepperStairsId(), 4, "#  ", "## ", "###")));
+                files.put(recipeFolder + "_stairs_stonecutting.json",
+                        GSON.toJson(stonecuttingRecipe(baseItemId, shapes.stepperStairsId(), 1)));
+            }
+            if (shapes.stepperSlabId() != null) {
+                files.put(recipeFolder + "_slab.json",
+                        GSON.toJson(shapedRecipe(baseItemId, shapes.stepperSlabId(), 6, "###")));
+                files.put(recipeFolder + "_slab_stonecutting.json",
+                        GSON.toJson(stonecuttingRecipe(baseItemId, shapes.stepperSlabId(), 2)));
+            }
+            if (shapes.verticalSlabId() != null) {
+                Identifier slabItemId = BuiltInRegistries.ITEM.getKey(shapes.slabItem());
+                files.put(recipeFolder + "_vertical_slab.json",
+                        GSON.toJson(shapelessRecipe(slabItemId, shapes.verticalSlabId())));
+                files.put(recipeFolder + "_slab_from_vertical.json",
+                        GSON.toJson(shapelessRecipe(shapes.verticalSlabId(), slabItemId)));
+                files.put(recipeFolder + "_vertical_slab_stonecutting.json",
+                        GSON.toJson(stonecuttingRecipe(baseItemId, shapes.verticalSlabId(), 2)));
+            }
+        }
         return files;
     }
 
@@ -112,17 +142,23 @@ public final class RecipePackWriter {
     }
 
     private static JsonObject craftingRecipe(Identifier baseItemId, Identifier resultId) {
+        return shapedRecipe(baseItemId, resultId, 6, " #", "##");
+    }
+
+    /** A shaped recipe using only the base block, written as # in {@code rows}. */
+    private static JsonObject shapedRecipe(Identifier baseItemId, Identifier resultId, int count, String... rows) {
         JsonObject recipe = new JsonObject();
         recipe.addProperty("type", "minecraft:crafting_shaped");
         recipe.addProperty("category", "building");
         JsonArray pattern = new JsonArray();
-        pattern.add(" #");
-        pattern.add("##");
+        for (String row : rows) {
+            pattern.add(row);
+        }
         recipe.add("pattern", pattern);
         JsonObject key = new JsonObject();
         key.addProperty("#", baseItemId.toString());
         recipe.add("key", key);
-        recipe.add("result", result(resultId, 6));
+        recipe.add("result", result(resultId, count));
         return recipe;
     }
 
@@ -139,10 +175,14 @@ public final class RecipePackWriter {
     }
 
     private static JsonObject stonecuttingRecipe(Identifier baseItemId, Identifier resultId) {
+        return stonecuttingRecipe(baseItemId, resultId, 2);
+    }
+
+    private static JsonObject stonecuttingRecipe(Identifier baseItemId, Identifier resultId, int count) {
         JsonObject recipe = new JsonObject();
         recipe.addProperty("type", "minecraft:stonecutting");
         recipe.addProperty("ingredient", baseItemId.toString());
-        recipe.add("result", result(resultId, 2));
+        recipe.add("result", result(resultId, count));
         return recipe;
     }
 

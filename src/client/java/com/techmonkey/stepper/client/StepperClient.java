@@ -1,6 +1,8 @@
 package com.techmonkey.stepper.client;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -12,18 +14,27 @@ import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.item.ClientItem;
 import net.minecraft.client.resources.model.ClientItemInfoLoader;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.block.state.properties.StairsShape;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.event.client.player.ClientPlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.rendering.v1.BlockColorRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.BlockTintsFactory;
 
+import com.techmonkey.stepper.MixedSlabBlock;
+import com.techmonkey.stepper.MixedSlabs;
+import com.techmonkey.stepper.ShapeRegistry;
 import com.techmonkey.stepper.SmallStairRegistry;
+import com.techmonkey.stepper.StepperShapes;
 import com.techmonkey.stepper.StepperBlock;
 
 public class StepperClient implements ClientModInitializer {
@@ -31,17 +42,32 @@ public class StepperClient implements ClientModInitializer {
     public void onInitializeClient() {
         List<SmallStairRegistry.Entry> entries = SmallStairRegistry.entries();
 
-        // Block models: built in code from each base block's model (see SmallStairModel).
+        // Block models: built in code from each base block's model (see CutBlockModel).
         ModelLoadingPlugin.register(pluginContext -> {
             for (SmallStairRegistry.Entry entry : entries) {
-                SmallStairUnbakedModel model = new SmallStairUnbakedModel(entry.baseBlock());
-                for (Block block : List.of(entry.block(), entry.verticalBlock())) {
+                CutBlockUnbakedModel model = new CutBlockUnbakedModel(entry.baseBlock());
+                for (Block block : stepperBlocks(entry)) {
                     pluginContext.registerBlockStateResolver(block, resolverContext -> {
                         for (BlockState state : resolverContext.block().getStateDefinition().getPossibleStates()) {
                             resolverContext.setModel(state, model);
                         }
                     });
                 }
+            }
+            MixedSlabModel.Unbaked mixedModel = new MixedSlabModel.Unbaked();
+            for (Block block : List.of(MixedSlabs.SOLID, MixedSlabs.SEE_THROUGH)) {
+                pluginContext.registerBlockStateResolver(block, resolverContext -> {
+                    for (BlockState state : resolverContext.block().getStateDefinition().getPossibleStates()) {
+                        resolverContext.setModel(state, mixedModel);
+                    }
+                });
+            }
+        });
+
+        // Breaking one half of a mixed slab: show the other half right away, before the server says so.
+        ClientPlayerBlockBreakEvents.AFTER.register((level, player, pos, state) -> {
+            if (state.getBlock() instanceof MixedSlabBlock) {
+                MixedSlabs.leaveOtherHalf(level, pos, state, MixedSlabs.lastBrokenOnClient);
             }
         });
 
@@ -50,12 +76,30 @@ public class StepperClient implements ClientModInitializer {
         // small stairs for blocks from mods that load after Stepper are included too.
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
             Block[] blocks = entries.stream()
-                    .flatMap(entry -> java.util.stream.Stream.of(entry.block(), entry.verticalBlock()))
+                    .flatMap(entry -> stepperBlocks(entry).stream())
                     .toArray(Block[]::new);
             if (blocks.length > 0) {
                 BlockColorRegistry.register(StepperClient::collectBaseTints, blocks);
             }
         });
+    }
+
+    /** Every block Stepper made for this entry's base block. */
+    private static List<Block> stepperBlocks(SmallStairRegistry.Entry entry) {
+        List<Block> blocks = new ArrayList<>(List.of(entry.block(), entry.verticalBlock()));
+        ShapeRegistry.Entry shapes = ShapeRegistry.forBase(entry.baseBlock());
+        if (shapes != null) {
+            if (shapes.stepperStairs() != null) {
+                blocks.add(shapes.stepperStairs());
+            }
+            if (shapes.stepperSlab() != null) {
+                blocks.add(shapes.stepperSlab());
+            }
+            if (shapes.verticalSlab() != null) {
+                blocks.add(shapes.verticalSlab());
+            }
+        }
+        return blocks;
     }
 
     private static void collectBaseTints(BlockState state, BlockAndTintGetter level, BlockPos pos, IntList tintValues) {
@@ -77,10 +121,9 @@ public class StepperClient implements ClientModInitializer {
     }
 
     /**
-     * Called from {@code ClientItemInfoLoaderMixin} after item definitions are loaded. Small
-     * stair items don't have item definition files, so each one gets its base block's item
-     * definition wrapped in {@link SmallStairItemUnbakedModel}, which cuts the base item's
-     * faces down to the small stair shape.
+     * Called from {@code ClientItemInfoLoaderMixin} after item definitions are loaded. Stepper's
+     * items don't have item definition files, so each one gets its base block's item definition
+     * wrapped in {@link CutItemUnbakedModel}, which cuts the base item's faces down to the shape.
      */
     public static ClientItemInfoLoader.LoadedClientInfos addSmallStairItems(ClientItemInfoLoader.LoadedClientInfos loaded) {
         Map<Identifier, ClientItem> contents = new HashMap<>(loaded.contents());
@@ -91,12 +134,28 @@ public class StepperClient implements ClientModInitializer {
             if (baseItem == null) {
                 continue;
             }
-            for (boolean vertical : new boolean[] {false, true}) {
-                Identifier id = vertical ? entry.verticalId() : entry.id();
-                if (contents.containsKey(id)) {
+            // Icons: stairs facing east like vanilla stair items, slabs on the bottom, vertical
+            // shapes against the far (south) side so both steps face you.
+            Map<Identifier, boolean[][][]> icons = new LinkedHashMap<>();
+            icons.put(entry.id(), StepperShapes.smallStair(Direction.EAST, Half.BOTTOM, StairsShape.STRAIGHT));
+            icons.put(entry.verticalId(), StepperShapes.verticalSmallStair(Direction.SOUTH));
+            ShapeRegistry.Entry shapes = ShapeRegistry.forBase(entry.baseBlock());
+            if (shapes != null) {
+                if (shapes.stepperStairsId() != null) {
+                    icons.put(shapes.stepperStairsId(), StepperShapes.stair(Direction.EAST, Half.BOTTOM, StairsShape.STRAIGHT));
+                }
+                if (shapes.stepperSlabId() != null) {
+                    icons.put(shapes.stepperSlabId(), StepperShapes.slab(SlabType.BOTTOM));
+                }
+                if (shapes.verticalSlabId() != null) {
+                    icons.put(shapes.verticalSlabId(), StepperShapes.verticalSlab(Direction.SOUTH));
+                }
+            }
+            for (Map.Entry<Identifier, boolean[][][]> icon : icons.entrySet()) {
+                if (contents.containsKey(icon.getKey())) {
                     continue; // A resource pack provides a real definition; use it.
                 }
-                contents.put(id, new ClientItem(new SmallStairItemUnbakedModel(baseItem.model(), vertical), baseItem.properties(), baseItem.registrySwapper()));
+                contents.put(icon.getKey(), new ClientItem(new CutItemUnbakedModel(baseItem.model(), icon.getValue()), baseItem.properties(), baseItem.registrySwapper()));
                 added++;
             }
         }
