@@ -134,15 +134,16 @@ public class StepperClient implements ClientModInitializer {
             if (baseItem == null) {
                 continue;
             }
-            // Icons: stairs facing east like vanilla stair items, slabs on the bottom, vertical
-            // shapes against the far (south) side so both steps face you.
+            // Icons use the base block's inventory angle (north and east sides showing), not the
+            // stair item angle, so stairs face south to show their steps like vanilla stair icons.
+            // Slabs sit on the bottom; vertical shapes go against the far (south) side.
             Map<Identifier, boolean[][][]> icons = new LinkedHashMap<>();
-            icons.put(entry.id(), StepperShapes.smallStair(Direction.EAST, Half.BOTTOM, StairsShape.STRAIGHT));
+            icons.put(entry.id(), StepperShapes.smallStair(Direction.SOUTH, Half.BOTTOM, StairsShape.STRAIGHT));
             icons.put(entry.verticalId(), StepperShapes.verticalSmallStair(Direction.SOUTH));
             ShapeRegistry.Entry shapes = ShapeRegistry.forBase(entry.baseBlock());
             if (shapes != null) {
                 if (shapes.stepperStairsId() != null) {
-                    icons.put(shapes.stepperStairsId(), StepperShapes.stair(Direction.EAST, Half.BOTTOM, StairsShape.STRAIGHT));
+                    icons.put(shapes.stepperStairsId(), StepperShapes.stair(Direction.SOUTH, Half.BOTTOM, StairsShape.STRAIGHT));
                 }
                 if (shapes.stepperSlabId() != null) {
                     icons.put(shapes.stepperSlabId(), StepperShapes.slab(SlabType.BOTTOM));
