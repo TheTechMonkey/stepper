@@ -19,6 +19,7 @@ It also changes how slabs combine: **any two slabs can share a block**, and two 
 
 - Place any slab into the empty half of another slab and both stay: a stone bottom with an oak top, glass over brick, a modded slab on a vanilla one. This works for vanilla, modded and Stepper slabs.
 - Two slabs of the same kind also stay two separate halves instead of turning into a full block.
+- Vertical slabs mix too: place a vertical slab against the open face of another vertical slab and the two share the block side by side (north and south, or west and east). Any two Stepper vertical slabs work, including two of the same kind.
 - Mine the half you're looking at and only that half breaks and drops. The other half stays where it is. Each half needs its own tool to drop, like vanilla (a stone half needs a pickaxe).
 - Pick block (middle-click) gives you the half you're looking at.
 

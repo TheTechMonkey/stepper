@@ -59,6 +59,8 @@ public final class StepperSelfTest implements ModInitializer {
     private int serverTicks;
     private BlockPos mixPos;
     private BlockPos samePos;
+    private BlockPos verticalMixPos;
+    private BlockPos verticalSamePos;
 
     @Override
     public void onInitialize() {
@@ -218,6 +220,59 @@ public final class StepperSelfTest implements ModInitializer {
         place(level, player, verticalStone, wallPos.north(), Direction.SOUTH);
         check("vertical slab placed on a wall sits against that wall", () -> level.getBlockState(wallPos).getBlock() instanceof VerticalSlabBlock
                 && level.getBlockState(wallPos).getValue(VerticalSlabBlock.FACING) == Direction.NORTH);
+
+        // Vertical slab mixing: a second vertical slab into the empty half, by clicking the open face.
+        Item verticalOak = shapes(Blocks.OAK_PLANKS).verticalSlabItem();
+        Block verticalStoneBlock = shapes(Blocks.STONE).verticalSlab();
+        Block verticalOakBlock = shapes(Blocks.OAK_PLANKS).verticalSlab();
+        verticalMixPos = wallPos;
+        place(level, player, verticalOak, verticalMixPos, Direction.SOUTH, new Vec3(0.5, 0.5, 0.5));
+        check("oak vertical slab beside a stone vertical slab makes a mixed slab (north + south)", () -> level.getBlockState(verticalMixPos).getBlock() == MixedSlabs.SOLID
+                && level.getBlockEntity(verticalMixPos) instanceof MixedSlabBlockEntity mixed && mixed.axis() == Direction.Axis.Z
+                && mixed.bottom().getBlock() == verticalStoneBlock && mixed.bottom().getValue(VerticalSlabBlock.FACING) == Direction.NORTH
+                && mixed.top().getBlock() == verticalOakBlock && mixed.top().getValue(VerticalSlabBlock.FACING) == Direction.SOUTH);
+
+        // Same kind, split east/west: a stone vertical slab against an east wall, then another into its west half.
+        verticalSamePos = base.south(6);
+        level.setBlock(verticalSamePos.east(), Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+        place(level, player, verticalStone, verticalSamePos.east(), Direction.WEST);
+        check("vertical slab placed on an east wall faces east", () -> level.getBlockState(verticalSamePos).getBlock() == verticalStoneBlock
+                && level.getBlockState(verticalSamePos).getValue(VerticalSlabBlock.FACING) == Direction.EAST);
+        place(level, player, verticalStone, verticalSamePos, Direction.WEST, new Vec3(0.5, 0.5, 0.5));
+        check("two stone vertical slabs stay two halves (west + east)", () -> level.getBlockState(verticalSamePos).getBlock() == MixedSlabs.SOLID
+                && level.getBlockEntity(verticalSamePos) instanceof MixedSlabBlockEntity mixed && mixed.axis() == Direction.Axis.X
+                && mixed.bottom().getBlock() == verticalStoneBlock && mixed.bottom().getValue(VerticalSlabBlock.FACING) == Direction.WEST
+                && mixed.top().getBlock() == verticalStoneBlock && mixed.top().getValue(VerticalSlabBlock.FACING) == Direction.EAST);
+
+        // Glass beside stone is see-through.
+        BlockPos verticalGlassPos = base.south(8);
+        level.setBlock(verticalGlassPos.north(), Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+        place(level, player, verticalStone, verticalGlassPos.north(), Direction.SOUTH);
+        place(level, player, shapes(Blocks.GLASS).verticalSlabItem(), verticalGlassPos, Direction.SOUTH, new Vec3(0.5, 0.5, 0.5));
+        check("glass vertical slab beside stone makes a see-through mixed slab", () -> level.getBlockState(verticalGlassPos).getBlock() == MixedSlabs.SEE_THROUGH
+                && level.getBlockEntity(verticalGlassPos) instanceof MixedSlabBlockEntity mixed && mixed.top().getBlock() == shapes(Blocks.GLASS).verticalSlab());
+
+        // Clicking the top of a vertical slab still places on top, not into the slab's space.
+        BlockPos topClickPos = base.south(10);
+        level.setBlock(topClickPos.north(), Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+        place(level, player, verticalStone, topClickPos.north(), Direction.SOUTH);
+        place(level, player, verticalOak, topClickPos, Direction.UP, new Vec3(0.5, 1.0, 0.25));
+        check("clicking the top of a vertical slab places above it", () -> level.getBlockState(topClickPos).getBlock() == verticalStoneBlock
+                && level.getBlockState(topClickPos.above()).getBlock() == verticalOakBlock);
+
+        check("vertical mixed slab survives save and load (keeps its split)", () -> {
+            MixedSlabBlockEntity original = (MixedSlabBlockEntity) level.getBlockEntity(verticalMixPos);
+            var tag = original.saveWithFullMetadata(level.registryAccess());
+            var loaded = net.minecraft.world.level.block.entity.BlockEntity.loadStatic(verticalMixPos, level.getBlockState(verticalMixPos), tag, level.registryAccess());
+            return loaded instanceof MixedSlabBlockEntity copy && copy.axis() == Direction.Axis.Z
+                    && copy.bottom().getBlock() == verticalStoneBlock && copy.top().getBlock() == verticalOakBlock;
+        });
+        check("normal mixed slab still loads as a top/bottom split", () -> {
+            MixedSlabBlockEntity original = (MixedSlabBlockEntity) level.getBlockEntity(mixPos);
+            var tag = original.saveWithFullMetadata(level.registryAccess());
+            var loaded = net.minecraft.world.level.block.entity.BlockEntity.loadStatic(mixPos, level.getBlockState(mixPos), tag, level.registryAccess());
+            return loaded instanceof MixedSlabBlockEntity copy && copy.axis() == Direction.Axis.Y;
+        });
     }
 
     private void runBreakChecks(MinecraftServer server) {
@@ -238,6 +293,37 @@ public final class StepperSelfTest implements ModInitializer {
         check("breaking the bottom half leaves a top stone slab", () -> level.getBlockState(samePos).is(Blocks.STONE_SLAB) && level.getBlockState(samePos).getValue(SlabBlock.TYPE) == SlabType.TOP);
         check("breaking the bottom half drops one stone slab", () -> droppedItems(level, samePos).equals(List.of("minecraft:stone_slab x1")));
 
+        // Vertical mixed slabs: break the half you look at.
+        Block verticalStoneBlock = shapes(Blocks.STONE).verticalSlab();
+        String oakVerticalId = BuiltInRegistries.ITEM.getKey(shapes(Blocks.OAK_PLANKS).verticalSlabItem()).toString();
+        String stoneVerticalId = BuiltInRegistries.ITEM.getKey(shapes(Blocks.STONE).verticalSlabItem()).toString();
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        clearItems(level, verticalMixPos);
+        lookAtSide(player, verticalMixPos, Direction.SOUTH);
+        check("test player is looking at the south face of the vertical mixed slab", () -> player.pick(player.blockInteractionRange(), 1.0F, false) instanceof BlockHitResult hit
+                && hit.getBlockPos().equals(verticalMixPos) && hit.getDirection() == Direction.SOUTH);
+        player.gameMode.destroyBlock(verticalMixPos);
+        check("breaking the south (oak) half leaves the stone vertical slab", () -> level.getBlockState(verticalMixPos).getBlock() == verticalStoneBlock
+                && level.getBlockState(verticalMixPos).getValue(VerticalSlabBlock.FACING) == Direction.NORTH);
+        check("breaking the south half drops one oak vertical slab", () -> droppedItems(level, verticalMixPos).equals(List.of(oakVerticalId + " x1")));
+
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_PICKAXE));
+        clearItems(level, verticalSamePos);
+        lookAtSide(player, verticalSamePos, Direction.WEST);
+        check("test player is looking at the west face of the vertical mixed slab", () -> player.pick(player.blockInteractionRange(), 1.0F, false) instanceof BlockHitResult hit
+                && hit.getBlockPos().equals(verticalSamePos) && hit.getDirection() == Direction.WEST);
+        player.gameMode.destroyBlock(verticalSamePos);
+        check("breaking the west half leaves the east stone vertical slab", () -> level.getBlockState(verticalSamePos).getBlock() == verticalStoneBlock
+                && level.getBlockState(verticalSamePos).getValue(VerticalSlabBlock.FACING) == Direction.EAST);
+        check("breaking the west half drops one stone vertical slab", () -> droppedItems(level, verticalSamePos).equals(List.of(stoneVerticalId + " x1")));
+    }
+
+    /** Stand the player outside {@code side} of the block, level with its middle, looking straight at that face. */
+    private static void lookAtSide(FakePlayer player, BlockPos pos, Direction side) {
+        Vec3 face = Vec3.atCenterOf(pos).add(side.getStepX() * 0.5, 0, side.getStepZ() * 0.5);
+        Vec3 eye = Vec3.atCenterOf(pos).add(side.getStepX() * 1.2, 0, side.getStepZ() * 1.2);
+        player.snapTo(eye.x, eye.y - player.getEyeHeight(), eye.z, 0, 0);
+        player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, face);
     }
 
     private static void place(ServerLevel level, FakePlayer player, Item item, BlockPos clicked, Direction face) {
@@ -305,6 +391,16 @@ public final class StepperSelfTest implements ModInitializer {
             BlockPos pos = SHOWCASE.west(7).east(i * 2).south(2);
             place(level, player, pairs[i][0], pos.below(), Direction.UP);
             place(level, player, pairs[i][1], pos, Direction.UP, new Vec3(0.5, 0.5, 0.5));
+        }
+        // Vertical mixed slabs, split east/west so both halves face the camera: stone + oak, brick + glass.
+        Block[][] verticalPairs = {
+                {shapes(Blocks.STONE).verticalSlab(), shapes(Blocks.OAK_PLANKS).verticalSlab()},
+                {shapes(Blocks.BRICKS).verticalSlab(), shapes(Blocks.GLASS).verticalSlab()},
+        };
+        for (int i = 0; i < verticalPairs.length; i++) {
+            BlockPos pos = SHOWCASE.west(7).east(8 + i * 2).south(2);
+            level.setBlock(pos, verticalPairs[i][0].defaultBlockState().setValue(VerticalSlabBlock.FACING, Direction.WEST), Block.UPDATE_ALL);
+            place(level, player, verticalPairs[i][1].asItem(), pos, Direction.EAST, new Vec3(0.5, 0.5, 0.5));
         }
         Stepper.LOGGER.info("SELFTEST showcase built");
     }

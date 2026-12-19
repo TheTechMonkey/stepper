@@ -10,6 +10,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
@@ -35,6 +36,9 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * Half a block standing upright against one side ({@link #FACING}). Placed with a plain
  * right-click: it goes against the side of the space nearest to where you click, so clicking the
  * side of a block puts it flat against that block.
+ *
+ * <p>Another vertical slab can go into the empty half beside it (any kind, including the same
+ * kind): the two become a {@link MixedSlabBlock}, like stacking two normal slabs.
  */
 public class VerticalSlabBlock extends Block implements StepperBlock, SimpleWaterloggedBlock {
     public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
@@ -58,9 +62,32 @@ public class VerticalSlabBlock extends Block implements StepperBlock, SimpleWate
         builder.add(FACING, WATERLOGGED);
     }
 
+    /** Lets another vertical slab fill the empty half, like vanilla lets a slab fill a slab. */
+    @Override
+    protected boolean canBeReplaced(BlockState state, BlockPlaceContext context) {
+        if (!(context.getItemInHand().getItem() instanceof BlockItem blockItem) || !(blockItem.getBlock() instanceof VerticalSlabBlock)) {
+            return super.canBeReplaced(state, context);
+        }
+        if (!context.replacingClickedOnBlock()) {
+            return true;
+        }
+        Direction side = state.getValue(FACING);
+        if (context.getClickedFace() == side.getOpposite()) {
+            return true; // Clicked the slab's open face, which sits in the middle of the block.
+        }
+        BlockPos pos = context.getClickedPos();
+        double along = side.getAxis().choose(context.getClickLocation().x - pos.getX(), 0.0, context.getClickLocation().z - pos.getZ());
+        boolean slabOnPositiveSide = side.getAxisDirection() == Direction.AxisDirection.POSITIVE;
+        return slabOnPositiveSide ? along < 0.5 : along > 0.5;
+    }
+
     @Override
     public @Nullable BlockState getStateForPlacement(BlockPlaceContext context) {
         BlockPos pos = context.getClickedPos();
+        BlockState existing = context.getLevel().getBlockState(pos);
+        if (MixedSlabs.isVerticalSlab(existing)) {
+            return MixedSlabs.startVerticalMix(context.getLevel(), pos, existing, this);
+        }
         Vec3 hit = context.getClickLocation();
         double offsetX = hit.x - pos.getX() - 0.5;
         double offsetZ = hit.z - pos.getZ() - 0.5;

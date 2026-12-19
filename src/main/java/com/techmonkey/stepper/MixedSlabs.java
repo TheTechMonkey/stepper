@@ -5,6 +5,7 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -26,7 +27,8 @@ import net.fabricmc.fabric.api.event.player.PlayerPickItemEvents;
 /**
  * Slab mixing: putting any slab into the empty half of any other slab's space makes a
  * {@link MixedSlabBlock} instead of vanilla's double slab, even for two slabs of the same kind.
- * {@code SlabBlockMixin} hooks vanilla slab placement into this class.
+ * {@code SlabBlockMixin} hooks vanilla slab placement into this class, and
+ * {@link VerticalSlabBlock} does the same for two vertical slabs side by side.
  */
 public final class MixedSlabs {
     public static MixedSlabBlock SOLID;
@@ -34,7 +36,7 @@ public final class MixedSlabs {
     public static BlockEntityType<MixedSlabBlockEntity> BLOCK_ENTITY_TYPE;
 
     /** Two halves waiting for the mixed slab block that is being placed at {@code pos}. */
-    public record PendingMix(Level level, BlockPos pos, BlockState bottom, BlockState top, BlockState placedHalf) {
+    public record PendingMix(Level level, BlockPos pos, BlockState bottom, BlockState top, BlockState placedHalf, Direction.Axis axis) {
     }
 
     private static final ThreadLocal<PendingMix> PENDING = new ThreadLocal<>();
@@ -66,7 +68,7 @@ public final class MixedSlabs {
         // Middle-click picks the half you're looking at.
         PlayerPickItemEvents.BLOCK.register((player, pos, state, includeData) -> {
             if (state.getBlock() instanceof MixedSlabBlock && player.level().getBlockEntity(pos) instanceof MixedSlabBlockEntity mixed) {
-                BlockState half = mixed.half(MixedSlabBlock.isLookingAtTop(player, pos));
+                BlockState half = mixed.half(MixedSlabBlock.isLookingAtSecond(player, pos, mixed.axis()));
                 return half == null ? null : new ItemStack(half.getBlock());
             }
             return null;
@@ -114,8 +116,34 @@ public final class MixedSlabs {
         BlockState placedHalf = half(placingSlab, !existingIsTop);
         BlockState bottom = existingIsTop ? placedHalf : existingHalf;
         BlockState top = existingIsTop ? existingHalf : placedHalf;
-        PENDING.set(new PendingMix(level, pos.immutable(), bottom, top, placedHalf));
+        PENDING.set(new PendingMix(level, pos.immutable(), bottom, top, placedHalf, Direction.Axis.Y));
         boolean solid = bottom.canOcclude() && top.canOcclude();
+        return (solid ? SOLID : SEE_THROUGH).defaultBlockState();
+    }
+
+    /** True if {@code state} is a Stepper vertical slab. */
+    public static boolean isVerticalSlab(BlockState state) {
+        return state.getBlock() instanceof VerticalSlabBlock;
+    }
+
+    /** The vertical slab state of {@code verticalSlab} against the {@code facing} side, dry. */
+    public static BlockState verticalHalf(Block verticalSlab, Direction facing) {
+        return verticalSlab.defaultBlockState().setValue(VerticalSlabBlock.FACING, facing).setValue(VerticalSlabBlock.WATERLOGGED, false);
+    }
+
+    /**
+     * Placing vertical slab {@code placingSlab} into the empty half beside vertical slab
+     * {@code existing}: remember both halves and return the mixed slab block state to place.
+     */
+    public static BlockState startVerticalMix(Level level, BlockPos pos, BlockState existing, Block placingSlab) {
+        Direction existingSide = existing.getValue(VerticalSlabBlock.FACING);
+        BlockState existingHalf = verticalHalf(existing.getBlock(), existingSide);
+        BlockState placedHalf = verticalHalf(placingSlab, existingSide.getOpposite());
+        boolean existingIsSecond = existingSide.getAxisDirection() == Direction.AxisDirection.POSITIVE;
+        BlockState first = existingIsSecond ? placedHalf : existingHalf;
+        BlockState second = existingIsSecond ? existingHalf : placedHalf;
+        PENDING.set(new PendingMix(level, pos.immutable(), first, second, placedHalf, existingSide.getAxis()));
+        boolean solid = first.canOcclude() && second.canOcclude();
         return (solid ? SOLID : SEE_THROUGH).defaultBlockState();
     }
 

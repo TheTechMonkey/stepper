@@ -3,6 +3,7 @@ package com.techmonkey.stepper;
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
@@ -17,8 +18,10 @@ import net.minecraft.world.level.storage.ValueOutput;
 import net.fabricmc.fabric.api.blockgetter.v2.RenderDataBlockEntity;
 
 /**
- * Remembers the two slabs in a mixed slab: the bottom half and the top half, each a normal slab
- * block state (vanilla, modded or Stepper). The client gets them for rendering.
+ * Remembers the two slabs in a mixed slab, each a normal slab block state (vanilla, modded or
+ * Stepper). Normal slabs split the block along Y (bottom, top). Stepper vertical slabs split it
+ * along X (west, east) or Z (north, south). "First" is the bottom/west/north half and "second" the
+ * top/east/south half. The client gets both for rendering.
  */
 public class MixedSlabBlockEntity extends BlockEntity implements RenderDataBlockEntity {
     /** What the client model needs: both halves. */
@@ -27,6 +30,8 @@ public class MixedSlabBlockEntity extends BlockEntity implements RenderDataBlock
 
     private @Nullable BlockState bottom;
     private @Nullable BlockState top;
+    /** Which way the block is split: Y for normal slabs, X or Z for vertical slabs. */
+    private Direction.Axis axis = Direction.Axis.Y;
     /** Set while a player is breaking one half, so only that half drops and the other stays. */
     private @Nullable Boolean breakingTop;
 
@@ -34,10 +39,16 @@ public class MixedSlabBlockEntity extends BlockEntity implements RenderDataBlock
         super(MixedSlabs.BLOCK_ENTITY_TYPE, pos, state);
     }
 
+    public Direction.Axis axis() {
+        return axis;
+    }
+
+    /** The first half: bottom, west or north. */
     public @Nullable BlockState bottom() {
         return bottom;
     }
 
+    /** The second half: top, east or south. */
     public @Nullable BlockState top() {
         return top;
     }
@@ -47,8 +58,13 @@ public class MixedSlabBlockEntity extends BlockEntity implements RenderDataBlock
     }
 
     public void setHalves(BlockState bottomHalf, BlockState topHalf) {
-        this.bottom = bottomHalf;
-        this.top = topHalf;
+        setHalves(bottomHalf, topHalf, Direction.Axis.Y);
+    }
+
+    public void setHalves(BlockState firstHalf, BlockState secondHalf, Direction.Axis splitAxis) {
+        this.bottom = firstHalf;
+        this.top = secondHalf;
+        this.axis = splitAxis;
         setChanged();
         if (level != null) {
             BlockState state = getBlockState();
@@ -69,6 +85,7 @@ public class MixedSlabBlockEntity extends BlockEntity implements RenderDataBlock
         super.loadAdditional(input);
         bottom = input.read("bottom", BlockState.CODEC).orElse(null);
         top = input.read("top", BlockState.CODEC).orElse(null);
+        axis = input.read("axis", Direction.Axis.CODEC).orElse(Direction.Axis.Y);
         if (level != null && level.isClientSide()) {
             // New halves arrived from the server: redraw this block.
             BlockState state = getBlockState();
@@ -84,6 +101,9 @@ public class MixedSlabBlockEntity extends BlockEntity implements RenderDataBlock
         }
         if (top != null) {
             output.store("top", BlockState.CODEC, top);
+        }
+        if (axis != Direction.Axis.Y) {
+            output.store("axis", Direction.Axis.CODEC, axis);
         }
     }
 

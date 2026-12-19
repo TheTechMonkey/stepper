@@ -7,6 +7,7 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -25,8 +26,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
 /**
- * Two slabs sharing one block space: any bottom slab with any top slab, including two of the same
- * kind. It looks and acts like a full block, but each half mines, drops and picks on its own: mine
+ * Two slabs sharing one block space: any bottom slab with any top slab, or two Stepper vertical
+ * slabs side by side, including two of the same kind. It looks and acts like a full block, but each half mines, drops and picks on its own: mine
  * the half you're looking at and the other half stays as a normal slab.
  *
  * <p>There are two of these blocks: one for when both halves are solid, and a see-through one for
@@ -50,7 +51,7 @@ public class MixedSlabBlock extends Block implements EntityBlock {
         super.setPlacedBy(level, pos, state, placer, stack);
         MixedSlabs.PendingMix pending = MixedSlabs.takePending(level, pos);
         if (pending != null && level.getBlockEntity(pos) instanceof MixedSlabBlockEntity mixed) {
-            mixed.setHalves(pending.bottom(), pending.top());
+            mixed.setHalves(pending.bottom(), pending.top(), pending.axis());
             PLACING_HALF.set(pending.placedHalf());
         }
     }
@@ -65,24 +66,37 @@ public class MixedSlabBlock extends Block implements EntityBlock {
         return super.getSounds(state);
     }
 
-    /** Which half the player is looking at, or the bottom half if that can't be told. */
+    /** Which half the player is looking at in a block split along Y, or the bottom half if that can't be told. */
     public static boolean isLookingAtTop(Player player, BlockPos pos) {
+        return isLookingAtSecond(player, pos, Direction.Axis.Y);
+    }
+
+    /**
+     * True if the player is looking at the second half (top, east or south) of a block split along
+     * {@code axis}; the first half if that can't be told.
+     */
+    public static boolean isLookingAtSecond(Player player, BlockPos pos, Direction.Axis axis) {
         HitResult hit = player.pick(player.blockInteractionRange(), 1.0F, false);
         if (hit instanceof BlockHitResult blockHit && blockHit.getType() == HitResult.Type.BLOCK && blockHit.getBlockPos().equals(pos)) {
-            double heightInBlock = blockHit.getLocation().y - pos.getY();
-            return switch (blockHit.getDirection()) {
-                case UP -> true;
-                case DOWN -> false;
-                default -> heightInBlock >= 0.5;
-            };
+            Direction face = blockHit.getDirection();
+            if (face.getAxis() == axis) {
+                return face.getAxisDirection() == Direction.AxisDirection.POSITIVE;
+            }
+            double along = axis.choose(blockHit.getLocation().x - pos.getX(), blockHit.getLocation().y - pos.getY(),
+                    blockHit.getLocation().z - pos.getZ());
+            return along >= 0.5;
         }
         return false;
+    }
+
+    private static boolean lookingAtSecond(Player player, BlockPos pos, MixedSlabBlockEntity mixed) {
+        return isLookingAtSecond(player, pos, mixed.axis());
     }
 
     @Override
     protected float getDestroyProgress(BlockState state, Player player, BlockGetter level, BlockPos pos) {
         if (level.getBlockEntity(pos) instanceof MixedSlabBlockEntity mixed) {
-            BlockState half = mixed.half(isLookingAtTop(player, pos));
+            BlockState half = mixed.half(lookingAtSecond(player, pos, mixed));
             if (half != null) {
                 return half.getDestroyProgress(player, level, pos);
             }
@@ -93,7 +107,7 @@ public class MixedSlabBlock extends Block implements EntityBlock {
     @Override
     public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
         if (level.getBlockEntity(pos) instanceof MixedSlabBlockEntity mixed) {
-            mixed.setBreakingTop(isLookingAtTop(player, pos));
+            mixed.setBreakingTop(lookingAtSecond(player, pos, mixed));
             if (level.isClientSide()) {
                 MixedSlabs.lastBrokenOnClient = mixed;
             }
