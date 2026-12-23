@@ -24,12 +24,12 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public final class StepperShapes {
     /** Grid size on every axis. */
     public static final int GRID = 6;
-    private static final int THIRD = GRID / 3;
     private static final int HALF = GRID / 2;
 
     private static final Map<Direction, Map<Half, Map<StairsShape, boolean[][][]>>> SMALL_STAIRS = new EnumMap<>(Direction.class);
     private static final Map<Direction, Map<Half, Map<StairsShape, boolean[][][]>>> STAIRS = new EnumMap<>(Direction.class);
     private static final Map<Direction, boolean[][][]> VERTICAL_SMALL_STAIRS = new EnumMap<>(Direction.class);
+    private static final Map<Direction, boolean[][][]> VERTICAL_STAIRS = new EnumMap<>(Direction.class);
     private static final Map<Direction, boolean[][][]> VERTICAL_SLABS = new EnumMap<>(Direction.class);
     private static final Map<SlabType, boolean[][][]> SLABS = new EnumMap<>(SlabType.class);
     private static final Map<boolean[][][], VoxelShape> SHAPES = new IdentityHashMap<>();
@@ -50,7 +50,8 @@ public final class StepperShapes {
             }
             SMALL_STAIRS.put(facing, smallByHalf);
             STAIRS.put(facing, stairsByHalf);
-            VERTICAL_SMALL_STAIRS.put(facing, remember(buildVerticalSmallStair(facing)));
+            VERTICAL_SMALL_STAIRS.put(facing, remember(buildVerticalStair(facing, 3)));
+            VERTICAL_STAIRS.put(facing, remember(buildVerticalStair(facing, 2)));
             VERTICAL_SLABS.put(facing, remember(buildVerticalSlab(facing)));
         }
         SLABS.put(SlabType.BOTTOM, remember(fill(0, 0, 0, GRID, HALF, GRID)));
@@ -73,6 +74,10 @@ public final class StepperShapes {
         return VERTICAL_SMALL_STAIRS.get(facing);
     }
 
+    public static boolean[][][] verticalStair(Direction facing) {
+        return VERTICAL_STAIRS.get(facing);
+    }
+
     public static boolean[][][] slab(SlabType type) {
         return SLABS.get(type);
     }
@@ -88,6 +93,10 @@ public final class StepperShapes {
 
     /** Occupied cells for any Stepper block state. */
     public static boolean[][][] voxels(BlockState state) {
+        // Before VerticalSmallStairBlock, which it extends.
+        if (state.getBlock() instanceof VerticalStairBlock) {
+            return verticalStair(state.getValue(VerticalStairBlock.FACING));
+        }
         if (state.getBlock() instanceof VerticalSmallStairBlock) {
             return verticalSmallStair(state.getValue(VerticalSmallStairBlock.FACING));
         }
@@ -152,17 +161,18 @@ public final class StepperShapes {
     }
 
     /**
-     * The small stair's side profile (two steps, 2/3 and 1/3 deep) stood up full height in the
-     * corner between FACING and FACING clockwise: a third is filled when its distances from the
-     * two walls add up to 1 or less.
+     * A stair's side profile stood up full height in the corner between FACING and FACING
+     * clockwise: a coarse cell is filled when its distances from the two walls add up to 1 or
+     * less. With 3 steps (thirds) that's the small stair, with 2 (halves) the full stair.
      */
-    private static boolean[][][] buildVerticalSmallStair(Direction facing) {
+    private static boolean[][][] buildVerticalStair(Direction facing, int steps) {
+        int scale = GRID / steps;
         boolean[][][] voxels = new boolean[GRID][GRID][GRID];
         for (int x = 0; x < GRID; x++) {
             for (int z = 0; z < GRID; z++) {
-                int coarseX = x / THIRD;
-                int coarseZ = z / THIRD;
-                if (depthFromSide(facing, coarseX, coarseZ, 3) + depthFromSide(facing.getClockWise(), coarseX, coarseZ, 3) <= 1) {
+                int coarseX = x / scale;
+                int coarseZ = z / scale;
+                if (depthFromSide(facing, coarseX, coarseZ, steps) + depthFromSide(facing.getClockWise(), coarseX, coarseZ, steps) <= 1) {
                     for (int y = 0; y < GRID; y++) {
                         voxels[x][y][z] = true;
                     }

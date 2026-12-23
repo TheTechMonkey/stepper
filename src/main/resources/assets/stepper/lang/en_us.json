@@ -4,6 +4,7 @@
   "block.stepper.stairs": "%s Stairs",
   "block.stepper.slab": "%s Slab",
   "block.stepper.vertical_slab": "Vertical %s Slab",
+  "block.stepper.vertical_stairs": "Vertical %s Stairs",
   "block.stepper.mixed_slab": "Mixed Slab",
   "block.stepper.mixed_slab_see_through": "Mixed Slab",
   "itemGroup.stepper.small_stairs": "Stepper"

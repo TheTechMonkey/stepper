@@ -44,6 +44,7 @@ import com.techmonkey.stepper.SmallStairRegistry;
 import com.techmonkey.stepper.Stepper;
 import com.techmonkey.stepper.StepperShapes;
 import com.techmonkey.stepper.VerticalSlabBlock;
+import com.techmonkey.stepper.VerticalStairBlock;
 
 /**
  * Dev-only checks, not part of the released mod. With -Dstepper.selftest=server the dev server runs
@@ -57,10 +58,12 @@ public final class StepperSelfTest implements ModInitializer {
 
     private final List<String> failures = new ArrayList<>();
     private int serverTicks;
+    private boolean breakChecksDone;
     private BlockPos mixPos;
     private BlockPos samePos;
     private BlockPos verticalMixPos;
     private BlockPos verticalSamePos;
+    private BlockPos verticalStairPos;
 
     @Override
     public void onInitialize() {
@@ -73,11 +76,14 @@ public final class StepperSelfTest implements ModInitializer {
             }
         });
         // Breaking needs the test area to be a fully loaded (entity-ticking) chunk so the drops
-        // appear as item entities; give the forced chunk a few seconds first.
+        // appear as item entities; give the forced chunk a few seconds first, longer in a big pack.
         ServerTickEvents.END_SERVER_TICK.register(server -> {
-            if (++serverTicks != 80) {
+            boolean ready = ++serverTicks >= 80 && mixPos != null && server.overworld().isPositionEntityTicking(mixPos);
+            if (breakChecksDone || !ready && serverTicks < 1200) {
                 return;
             }
+            breakChecksDone = true;
+            Stepper.LOGGER.info("SELFTEST diag break checks at tick {}, area ready: {}", serverTicks, ready);
             try {
                 runBreakChecks(server);
             } catch (Throwable unexpected) {
@@ -130,6 +136,12 @@ public final class StepperSelfTest implements ModInitializer {
                 && shapes(Blocks.GLASS).stepperSlab() != null && shapes(Blocks.GLASS).verticalSlab() != null);
         check("red stained glass included", () -> shapes(block("minecraft:red_stained_glass")) != null);
         check("every block gets a vertical slab", () -> ShapeRegistry.entries().stream().allMatch(entry -> entry.verticalSlab() != null));
+        check("every block gets vertical stairs", () -> ShapeRegistry.entries().stream().allMatch(entry -> entry.verticalStairs() != null));
+        ShapeRegistry.entries().stream().collect(java.util.stream.Collectors.groupingBy(ShapeRegistry.Entry::stairsItem)).values().stream()
+                .filter(group -> group.size() > 1)
+                .forEach(group -> Stepper.LOGGER.info("SELFTEST diag shared stairs: {}", group.stream().map(ShapeRegistry.Entry::baseId).toList()));
+        check("no two blocks share the same stairs (their vertical stairs recipes would clash)", () ->
+                ShapeRegistry.entries().stream().map(ShapeRegistry.Entry::stairsItem).distinct().count() == ShapeRegistry.entries().size());
         check("leaves are left out", () -> shapes(Blocks.OAK_LEAVES) == null);
         check("slime is left out", () -> shapes(Blocks.SLIME_BLOCK) == null);
         check("glass stairs don't hide what's behind them", () -> !shapes(Blocks.GLASS).stepperStairs().defaultBlockState().canOcclude());
@@ -162,6 +174,10 @@ public final class StepperSelfTest implements ModInitializer {
             return true;
         });
         check("vertical slab north is the north half", () -> StepperShapes.shape(StepperShapes.verticalSlab(Direction.NORTH)).bounds().equals(new AABB(0, 0, 0, 1, 1, 0.5)));
+
+        check("vertical stairs north fill the north and east halves", () -> !Shapes.joinIsNotEmpty(
+                Shapes.or(Shapes.box(0, 0, 0, 1, 1, 0.5), Shapes.box(0.5, 0, 0, 1, 1, 1)),
+                shapes(Blocks.STONE).verticalStairs().defaultBlockState().getShape(server.overworld(), BlockPos.ZERO, CollisionContext.empty()), BooleanOp.NOT_SAME));
 
         // Slab mixing, through the real item placement code.
         ServerLevel level = server.overworld();
@@ -260,6 +276,22 @@ public final class StepperSelfTest implements ModInitializer {
         check("clicking the top of a vertical slab places above it", () -> level.getBlockState(topClickPos).getBlock() == verticalStoneBlock
                 && level.getBlockState(topClickPos.above()).getBlock() == verticalOakBlock);
 
+        // Vertical stairs: in the corner nearest the click.
+        Item verticalStoneStairs = shapes(Blocks.STONE).verticalStairsItem();
+        verticalStairPos = base.south(12);
+        level.setBlock(verticalStairPos.below(), Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+        Direction[] corners = {Direction.WEST, Direction.NORTH, Direction.SOUTH, Direction.EAST};
+        for (int corner = 0; corner < 4; corner++) {
+            double clickX = corner % 2 == 0 ? 0.25 : 0.75;
+            double clickZ = corner < 2 ? 0.25 : 0.75;
+            Direction expected = corners[corner];
+            level.setBlock(verticalStairPos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+            place(level, player, verticalStoneStairs, verticalStairPos.below(), Direction.UP, new Vec3(clickX, 1.0, clickZ));
+            check("vertical stairs clicked at " + clickX + ", " + clickZ + " go in the " + expected + " corner", () ->
+                    level.getBlockState(verticalStairPos).getBlock() == shapes(Blocks.STONE).verticalStairs()
+                    && level.getBlockState(verticalStairPos).getValue(VerticalStairBlock.FACING) == expected);
+        }
+
         check("vertical mixed slab survives save and load (keeps its split)", () -> {
             MixedSlabBlockEntity original = (MixedSlabBlockEntity) level.getBlockEntity(verticalMixPos);
             var tag = original.saveWithFullMetadata(level.registryAccess());
@@ -278,6 +310,13 @@ public final class StepperSelfTest implements ModInitializer {
     private void runBreakChecks(MinecraftServer server) {
         ServerLevel level = server.overworld();
         FakePlayer player = FakePlayer.get(level);
+        // Control: a plain vanilla block has to drop here, or the drop checks below prove nothing.
+        BlockPos controlPos = mixPos.south(14);
+        level.setBlock(controlPos, Blocks.OAK_PLANKS.defaultBlockState(), Block.UPDATE_ALL);
+        clearItems(level, controlPos);
+        player.gameMode.destroyBlock(controlPos);
+        check("control: vanilla oak planks drop themselves", () -> droppedItems(level, controlPos).equals(List.of("minecraft:oak_planks x1")));
+
         // Breaking one half leaves the other and drops only the broken half.
         clearItems(level, mixPos);
         lookAt(player, mixPos, true);
@@ -292,6 +331,15 @@ public final class StepperSelfTest implements ModInitializer {
         player.gameMode.destroyBlock(samePos);
         check("breaking the bottom half leaves a top stone slab", () -> level.getBlockState(samePos).is(Blocks.STONE_SLAB) && level.getBlockState(samePos).getValue(SlabBlock.TYPE) == SlabType.TOP);
         check("breaking the bottom half drops one stone slab", () -> droppedItems(level, samePos).equals(List.of("minecraft:stone_slab x1")));
+
+        clearItems(level, verticalStairPos);
+        player.gameMode.destroyBlock(verticalStairPos);
+        check("breaking vertical stairs drops one of them", () -> level.getBlockState(verticalStairPos).isAir() && droppedItems(level, verticalStairPos)
+                .equals(List.of(BuiltInRegistries.ITEM.getKey(shapes(Blocks.STONE).verticalStairsItem()) + " x1")));
+        for (String recipe : List.of("stone_vertical_stairs", "stone_stairs_from_vertical", "stone_vertical_stairs_stonecutting", "glass_vertical_stairs")) {
+            check("recipe loaded: " + recipe, () -> server.getRecipeManager().getRecipes().stream()
+                    .anyMatch(holder -> holder.id().identifier().toString().equals("stepper:minecraft/" + recipe)));
+        }
 
         // Vertical mixed slabs: break the half you look at.
         Block verticalStoneBlock = shapes(Blocks.STONE).verticalSlab();
@@ -401,6 +449,18 @@ public final class StepperSelfTest implements ModInitializer {
             BlockPos pos = SHOWCASE.west(7).east(8 + i * 2).south(2);
             level.setBlock(pos, verticalPairs[i][0].defaultBlockState().setValue(VerticalSlabBlock.FACING, Direction.WEST), Block.UPDATE_ALL);
             place(level, player, verticalPairs[i][1].asItem(), pos, Direction.EAST, new Vec3(0.5, 0.5, 0.5));
+        }
+        // Vertical stairs, notch toward the camera: end stone, oak planks, glass and, with other mods
+        // installed, one of their blocks.
+        List<Block> verticalStairBases = new ArrayList<>(List.of(Blocks.END_STONE, Blocks.OAK_PLANKS, Blocks.GLASS));
+        ShapeRegistry.entries().stream().filter(entry -> !entry.baseId().getNamespace().equals("minecraft") && entry.verticalStairs() != null)
+                .findFirst().ifPresent(entry -> {
+                    Stepper.LOGGER.info("SELFTEST showcase modded block: {}", entry.baseId());
+                    verticalStairBases.add(entry.baseBlock());
+                });
+        for (int i = 0; i < verticalStairBases.size(); i++) {
+            level.setBlock(SHOWCASE.west(3).east(i * 2).north(2), shapes(verticalStairBases.get(i)).verticalStairs().defaultBlockState()
+                    .setValue(VerticalStairBlock.FACING, i % 2 == 1 ? Direction.EAST : Direction.SOUTH), Block.UPDATE_ALL);
         }
         Stepper.LOGGER.info("SELFTEST showcase built");
     }

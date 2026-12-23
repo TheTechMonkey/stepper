@@ -31,7 +31,7 @@ public class Stepper implements ModInitializer {
                         .icon(Stepper::tabIcon)
                         .displayItems((context, output) -> {
                             // Per block: Stepper's stairs and slab (when it made them), vertical
-                            // slab, small stairs and vertical small stairs.
+                            // slab, vertical stairs, small stairs and vertical small stairs.
                             for (SmallStairRegistry.Entry entry : SmallStairRegistry.entries()) {
                                 ShapeRegistry.Entry shapes = ShapeRegistry.forBase(entry.baseBlock());
                                 if (shapes != null) {
@@ -43,6 +43,9 @@ public class Stepper implements ModInitializer {
                                     }
                                     if (shapes.verticalSlabItem() != null) {
                                         output.accept(shapes.verticalSlabItem());
+                                    }
+                                    if (shapes.verticalStairsItem() != null) {
+                                        output.accept(shapes.verticalStairsItem());
                                     }
                                 }
                                 output.accept(entry.item());

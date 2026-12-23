@@ -2,6 +2,7 @@ package com.techmonkey.stepper;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -22,10 +23,10 @@ import net.minecraft.world.level.block.StairBlock;
 import com.techmonkey.stepper.mixin.StairBlockAccessor;
 
 /**
- * Full stairs, slabs and vertical slabs for every block that gets small stairs, from vanilla and
+ * Full stairs, slabs, vertical slabs and vertical stairs for every block that gets small stairs, from vanilla and
  * every mod. Stairs and slabs only fill the gaps: a block that already has stairs or a slab (stone,
  * oak planks, a mod's own) keeps its own and Stepper doesn't add a second one. Every block gets a
- * vertical slab unless a mod already made one.
+ * vertical slab and vertical stairs unless a mod already made them.
  *
  * <p>Runs once, just before the game locks its block list (see {@code BuiltinRegistryBuilderMixin}),
  * because only then is every mod's stairs and slab registered.
@@ -39,7 +40,8 @@ public final class ShapeRegistry {
     public record Entry(Block baseBlock, Identifier baseId, Item baseItem,
             Item stairsItem, @Nullable StepperStairBlock stepperStairs, @Nullable Identifier stepperStairsId,
             Item slabItem, @Nullable StepperSlabBlock stepperSlab, @Nullable Identifier stepperSlabId,
-            @Nullable VerticalSlabBlock verticalSlab, @Nullable Item verticalSlabItem, @Nullable Identifier verticalSlabId) {
+            @Nullable VerticalSlabBlock verticalSlab, @Nullable Item verticalSlabItem, @Nullable Identifier verticalSlabId,
+            @Nullable VerticalStairBlock verticalStairs, @Nullable Item verticalStairsItem, @Nullable Identifier verticalStairsId) {
     }
 
     private static final List<Entry> ENTRIES = new ArrayList<>();
@@ -72,16 +74,22 @@ public final class ShapeRegistry {
             }
         }
 
+        Set<Identifier> baseIds = new HashSet<>();
+        for (SmallStairRegistry.Entry small : SmallStairRegistry.entries()) {
+            baseIds.add(small.baseId());
+        }
+
         int stairsAdded = 0;
         int slabsAdded = 0;
         int verticalAdded = 0;
+        int verticalStairsAdded = 0;
         for (SmallStairRegistry.Entry small : SmallStairRegistry.entries()) {
             Block baseBlock = small.baseBlock();
             Identifier baseId = small.baseId();
 
             Item stairsItem = existingStairs.get(baseBlock);
             if (stairsItem == null) {
-                stairsItem = existingItem(baseId, "_stairs");
+                stairsItem = existingItem(baseId, "_stairs", baseIds);
             }
             StepperStairBlock stepperStairs = null;
             Identifier stairsId = null;
@@ -94,7 +102,7 @@ public final class ShapeRegistry {
                 stairsAdded++;
             }
 
-            Item slabItem = existingItem(baseId, "_slab");
+            Item slabItem = existingItem(baseId, "_slab", baseIds);
             StepperSlabBlock stepperSlab = null;
             Identifier slabId = null;
             if (slabItem == null) {
@@ -109,7 +117,7 @@ public final class ShapeRegistry {
             VerticalSlabBlock verticalSlab = null;
             Item verticalSlabItem = null;
             Identifier verticalSlabId = null;
-            if (existingItem(baseId, "_vertical_slab") == null) {
+            if (existingItem(baseId, "_vertical_slab", baseIds) == null) {
                 verticalSlabId = shapeId("vertical_slab", baseId);
                 ResourceKey<Block> key = ResourceKey.create(Registries.BLOCK, verticalSlabId);
                 verticalSlab = Registry.register(BuiltInRegistries.BLOCK, key,
@@ -118,15 +126,28 @@ public final class ShapeRegistry {
                 verticalAdded++;
             }
 
+            VerticalStairBlock verticalStairs = null;
+            Item verticalStairsItem = null;
+            Identifier verticalStairsId = null;
+            if (existingItem(baseId, "_vertical_stairs", baseIds) == null) {
+                verticalStairsId = shapeId("vertical_stairs", baseId);
+                ResourceKey<Block> key = ResourceKey.create(Registries.BLOCK, verticalStairsId);
+                verticalStairs = Registry.register(BuiltInRegistries.BLOCK, key,
+                        new VerticalStairBlock(baseBlock, SmallStairRegistry.copyProperties(baseBlock).setId(key)));
+                verticalStairsItem = registerItem(verticalStairs, verticalStairsId);
+                verticalStairsAdded++;
+            }
+
             Entry entry = new Entry(baseBlock, baseId, small.baseItem(),
                     stairsItem, stepperStairs, stairsId,
                     slabItem, stepperSlab, slabId,
-                    verticalSlab, verticalSlabItem, verticalSlabId);
+                    verticalSlab, verticalSlabItem, verticalSlabId,
+                    verticalStairs, verticalStairsItem, verticalStairsId);
             ENTRIES.add(entry);
             BY_BASE.put(baseBlock, entry);
         }
-        Stepper.LOGGER.info("Stepper: added {} stairs, {} slabs and {} vertical slabs for {} building blocks",
-                stairsAdded, slabsAdded, verticalAdded, SmallStairRegistry.entries().size());
+        Stepper.LOGGER.info("Stepper: added {} stairs, {} slabs, {} vertical slabs and {} vertical stairs for {} building blocks",
+                stairsAdded, slabsAdded, verticalAdded, verticalStairsAdded, SmallStairRegistry.entries().size());
     }
 
     /** stepper:{kind}/{mod}/{block}, e.g. stepper:slab/minecraft/end_stone */
@@ -143,8 +164,8 @@ public final class ShapeRegistry {
      * The block's own stairs or slab, found by name in the same mod: stone_bricks has
      * stone_brick_slab, oak_planks has oak_slab, quartz_block has quartz_slab.
      */
-    private static @Nullable Item existingItem(Identifier baseId, String suffix) {
-        for (String stem : nameStems(baseId.getPath())) {
+    private static @Nullable Item existingItem(Identifier baseId, String suffix, Set<Identifier> baseIds) {
+        for (String stem : nameStems(baseId, baseIds)) {
             Identifier candidate = Identifier.fromNamespaceAndPath(baseId.getNamespace(), stem + suffix);
             if (BuiltInRegistries.ITEM.containsKey(candidate)) {
                 return BuiltInRegistries.ITEM.getValue(candidate);
@@ -153,15 +174,29 @@ public final class ShapeRegistry {
         return null;
     }
 
-    static Set<String> nameStems(String path) {
+    /**
+     * The names a block's own shapes may start with. "_block" is only dropped when no other building
+     * block has a better claim to the short name: bamboo_stairs belong to bamboo_planks, so
+     * bamboo_block doesn't count them as its own.
+     */
+    static Set<String> nameStems(Identifier baseId, Set<Identifier> baseIds) {
+        String path = baseId.getPath();
         Set<String> stems = new LinkedHashSet<>();
         stems.add(path);
         if (path.endsWith("s")) {
             stems.add(path.substring(0, path.length() - 1));
         }
-        for (String suffix : new String[] {"_planks", "_block"}) {
-            if (path.endsWith(suffix)) {
-                stems.add(path.substring(0, path.length() - suffix.length()));
+        if (path.endsWith("_planks")) {
+            stems.add(path.substring(0, path.length() - "_planks".length()));
+        }
+        if (path.endsWith("_block")) {
+            String stem = path.substring(0, path.length() - "_block".length());
+            boolean claimed = false;
+            for (String owner : new String[] {stem, stem + "s", stem + "_planks"}) {
+                claimed |= baseIds.contains(Identifier.fromNamespaceAndPath(baseId.getNamespace(), owner));
+            }
+            if (!claimed) {
+                stems.add(stem);
             }
         }
         return stems;

@@ -98,6 +98,9 @@ public class StepperClient implements ClientModInitializer {
             if (shapes.verticalSlab() != null) {
                 blocks.add(shapes.verticalSlab());
             }
+            if (shapes.verticalStairs() != null) {
+                blocks.add(shapes.verticalStairs());
+            }
         }
         return blocks;
     }
@@ -150,6 +153,9 @@ public class StepperClient implements ClientModInitializer {
                 }
                 if (shapes.verticalSlabId() != null) {
                     icons.put(shapes.verticalSlabId(), StepperShapes.verticalSlab(Direction.SOUTH));
+                }
+                if (shapes.verticalStairsId() != null) {
+                    icons.put(shapes.verticalStairsId(), StepperShapes.verticalStair(Direction.SOUTH));
                 }
             }
             for (Map.Entry<Identifier, boolean[][][]> icon : icons.entrySet()) {

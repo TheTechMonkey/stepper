@@ -3,7 +3,7 @@
 A Fabric mod for Minecraft 26.4 that gives every building block in the game, from vanilla and from every other mod you have installed, a full set of shapes:
 
 - **Stairs** and **slabs**, for blocks that don't already have them
-- **Vertical slabs** for every building block
+- **Vertical slabs** and **vertical stairs** for every building block
 - **Small stairs** and **vertical small stairs** for every building block
 
 It also changes how slabs combine: **any two slabs can share a block**, and two slabs of the same kind no longer merge into a full block.
@@ -12,6 +12,7 @@ It also changes how slabs combine: **any two slabs can share a block**, and two 
 
 - **Stairs and slabs** behave exactly like vanilla ones. Stepper only fills the gaps: if a block already has stairs or a slab (vanilla or from another mod), that one is kept and Stepper doesn't add a second.
 - **Vertical slab:** half a block standing against one side. It goes against the side nearest to where you click, with a plain right-click. It can be waterlogged.
+- **Vertical stairs:** a full-size stair turned on its side, standing full height in one corner of the block. It goes in the corner nearest to where you click, the same as the vertical small stair below. It can be waterlogged.
 - **Small stair:** two steps, each 1/3 of a block tall, so the whole piece is 2/3 of a block tall. It places, rotates, forms corners and flips upside down like vanilla stairs, and it can be waterlogged.
 - **Vertical small stair:** the same two steps turned on their side, standing full height in one corner of the block. It goes in the corner nearest to where you click: click the left or right half of a wall and it hugs that wall on that side, or click the top of a block and it goes in the quarter you clicked.
 
@@ -31,7 +32,7 @@ At startup Stepper finds every plain, full-cube building block: stone, planks, b
 
 - **Looks like the base block.** Models are cut from the base block's own model while the world renders, so textures, resource packs, random texture variants, overlays and biome tints (like grass) all carry over. Glass shapes stay see-through.
 - **Behaves like the base block.** Same sound, map color, hardness, blast resistance and light level. Each shape mines at the base block's speed and only drops when you use a tool that could harvest the base block.
-- **Names** come from the base block: "End Stone Stairs", "Glass Slab", "Vertical Stone Slab", "Small Oak Planks Stairs".
+- **Names** come from the base block: "End Stone Stairs", "Glass Slab", "Vertical Stone Slab", "Vertical Stone Stairs", "Small Oak Planks Stairs".
 
 ## Recipes
 
@@ -40,10 +41,11 @@ At startup Stepper finds every plain, full-cube building block: stone, planks, b
 | Stairs | 6 base blocks in a stair shape make 4 | 1 |
 | Slab | 3 base blocks in a row make 6 | 2 |
 | Vertical slab | 1 slab makes 1 vertical slab, and back | 2 |
+| Vertical stairs | 1 stair makes 1 vertical stair, and back | 1 |
 | Small stairs | 3 base blocks in an L shape make 6 | 2 |
 | Vertical small stairs | 1 small stair makes 1 vertical small stair, and back | 2 |
 
-The vertical slab recipe uses whichever slab the block has, vanilla, modded or Stepper's.
+The vertical slab and vertical stairs recipes use whichever slab or stairs the block has, vanilla, modded or Stepper's.
 
 Recipes are generated as a datapack in the world's `datapacks/stepper_generated` folder when the world or server starts, and it's enabled automatically. It's only rewritten when your list of block mods changes.
 

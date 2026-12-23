@@ -38,6 +38,8 @@ import net.minecraft.world.level.storage.LevelResource;
  *   <li>Slabs Stepper added: three in a row make 6, stonecutter 1 makes 2.</li>
  *   <li>Vertical slabs: one slab (the block's own or Stepper's) makes one, and back;
  *       stonecutter 1 base block makes 2.</li>
+ *   <li>Vertical stairs: one stair (the block's own or Stepper's) makes one, and back;
+ *       stonecutter 1 base block makes 1.</li>
  * </ul>
  *
  * <p>The pack is only rewritten (and the server only reloads) when the list of small stairs
@@ -125,6 +127,15 @@ public final class RecipePackWriter {
                         GSON.toJson(shapelessRecipe(shapes.verticalSlabId(), slabItemId)));
                 files.put(recipeFolder + "_vertical_slab_stonecutting.json",
                         GSON.toJson(stonecuttingRecipe(baseItemId, shapes.verticalSlabId(), 2)));
+            }
+            if (shapes.verticalStairsId() != null) {
+                Identifier stairsItemId = BuiltInRegistries.ITEM.getKey(shapes.stairsItem());
+                files.put(recipeFolder + "_vertical_stairs.json",
+                        GSON.toJson(shapelessRecipe(stairsItemId, shapes.verticalStairsId())));
+                files.put(recipeFolder + "_stairs_from_vertical.json",
+                        GSON.toJson(shapelessRecipe(shapes.verticalStairsId(), stairsItemId)));
+                files.put(recipeFolder + "_vertical_stairs_stonecutting.json",
+                        GSON.toJson(stonecuttingRecipe(baseItemId, shapes.verticalStairsId(), 1)));
             }
         }
         return files;

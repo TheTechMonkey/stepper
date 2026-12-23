@@ -3,7 +3,7 @@
   "id": "stepper",
   "version": "${version}",
   "name": "Stepper",
-  "description": "Stairs, slabs, vertical slabs, small stairs and vertical small stairs for every building block (including glass) from vanilla and every other mod, filling in only the shapes a block doesn't already have. Any two slabs can share a block space, and each half mines on its own.",
+  "description": "Stairs, slabs, vertical slabs, vertical stairs, small stairs and vertical small stairs for every building block (including glass) from vanilla and every other mod, filling in only the shapes a block doesn't already have. Any two slabs can share a block space, and each half mines on its own.",
   "authors": [
     "TechMonkey"
   ],
