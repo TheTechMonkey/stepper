@@ -39,7 +39,7 @@ At startup Stepper finds every plain, full-cube building block: stone, planks, b
 | Shape | Crafting | Stonecutter (1 base block) |
 |---|---|---|
 | Stairs | 6 base blocks in a stair shape make 4 | 1 |
-| Slab | 3 base blocks in a row make 6 | 2 |
+| Slab | 3 base blocks in a row make 6 (not when that already makes something else, like straw beds or snow) | 2 |
 | Vertical slab | 1 slab makes 1 vertical slab, and back | 2 |
 | Vertical stairs | 1 stair makes 1 vertical stair, and back | 1 |
 | Small stairs | 3 base blocks in an L shape make 6 | 2 |

@@ -7,9 +7,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import com.google.gson.Gson;
@@ -21,6 +24,11 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.packs.repository.PackRepository;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.ShapedRecipe;
+import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.level.storage.LevelResource;
 
 /**
@@ -35,7 +43,8 @@ import net.minecraft.world.level.storage.LevelResource;
  *   <li>Crafting: one small stair makes one vertical small stair, and back.</li>
  *   <li>Stonecutter: one base block makes 2 vertical small stairs.</li>
  *   <li>Stairs Stepper added: the vanilla stair recipe (6 make 4), stonecutter 1 makes 1.</li>
- *   <li>Slabs Stepper added: three in a row make 6, stonecutter 1 makes 2.</li>
+ *   <li>Slabs Stepper added: three in a row make 6, stonecutter 1 makes 2. The three in a row recipe
+ *       is left out when vanilla or another mod already uses it for that block (straw beds, snow).</li>
  *   <li>Vertical slabs: one slab (the block's own or Stepper's) makes one, and back;
  *       stonecutter 1 base block makes 2.</li>
  *   <li>Vertical stairs: one stair (the block's own or Stepper's) makes one, and back;
@@ -58,7 +67,7 @@ public final class RecipePackWriter {
 
         boolean filesChanged;
         try {
-            filesChanged = writePack(packRoot, buildFiles());
+            filesChanged = writePack(packRoot, buildFiles(rowsUsedElsewhere(server)));
         } catch (IOException | UncheckedIOException e) {
             Stepper.LOGGER.error("Could not write the Stepper recipe datapack to {}", packRoot, e);
             return;
@@ -85,7 +94,7 @@ public final class RecipePackWriter {
     }
 
     /** Relative path inside the pack -> file contents. */
-    private static Map<String, String> buildFiles() {
+    private static Map<String, String> buildFiles(Set<Item> rowsUsedElsewhere) {
         Map<String, String> files = new LinkedHashMap<>();
         files.put("pack.mcmeta", GSON.toJson(packMeta()));
 
@@ -114,8 +123,10 @@ public final class RecipePackWriter {
                         GSON.toJson(stonecuttingRecipe(baseItemId, shapes.stepperStairsId(), 1)));
             }
             if (shapes.stepperSlabId() != null) {
-                files.put(recipeFolder + "_slab.json",
-                        GSON.toJson(shapedRecipe(baseItemId, shapes.stepperSlabId(), 6, "###")));
+                if (!rowsUsedElsewhere.contains(shapes.baseItem())) {
+                    files.put(recipeFolder + "_slab.json",
+                            GSON.toJson(shapedRecipe(baseItemId, shapes.stepperSlabId(), 6, "###")));
+                }
                 files.put(recipeFolder + "_slab_stonecutting.json",
                         GSON.toJson(stonecuttingRecipe(baseItemId, shapes.stepperSlabId(), 2)));
             }
@@ -139,6 +150,33 @@ public final class RecipePackWriter {
             }
         }
         return files;
+    }
+
+    /** Items that already make something else, by a recipe for exactly that item, when three are in a row. */
+    private static Set<Item> rowsUsedElsewhere(MinecraftServer server) {
+        Set<Item> used = new HashSet<>();
+        for (RecipeHolder<?> holder : server.getRecipeManager().getRecipes()) {
+            if (holder.id().identifier().getNamespace().equals(Stepper.MOD_ID)) {
+                continue;
+            }
+            List<Ingredient> row;
+            if (holder.value() instanceof ShapedRecipe shaped && shaped.getWidth() == 3 && shaped.getHeight() == 1) {
+                row = shaped.getIngredients().stream().flatMap(Optional::stream).toList();
+            } else if (holder.value() instanceof ShapelessRecipe shapeless) {
+                row = shapeless.placementInfo().ingredients();
+            } else {
+                continue;
+            }
+            if (row.size() != 3) {
+                continue;
+            }
+            Set<Item> items = new HashSet<>();
+            row.forEach(ingredient -> ingredient.items().forEach(item -> items.add(item.value())));
+            if (items.size() == 1) {
+                used.addAll(items);
+            }
+        }
+        return used;
     }
 
     private static JsonObject packMeta() {
